@@ -1,53 +1,59 @@
 # ASCII Horde
 
-아스키 문자로 그려진 뱀서라이크(서바이버 장르) 웹게임입니다. 공격은 자동이고, 플레이어는 움직이면서 몰려오는 적을 피하고 경험치를 모아 무기를 고릅니다. 5분을 버티면 승리합니다.
+A small survivor-like for the browser, drawn entirely with ASCII characters. Your attacks fire on their own; all you do is move. Slip between zombies, bats, ghosts and hex-throwing witches, pick up the gems they drop, choose an upgrade every level, and last five minutes. It plays by touch on a phone or with a keyboard, in a window of any shape.
 
 ```
    z     w        &
        ##o#
-  w   #   #   * *
+  w   #   #   % Y
       o @ #  ~~~~~~   Z
       #   #
        #o##     {M}
-   z        &
+   z        &      $
 ```
 
-## 조작
+## How to play
 
-| 입력 | 동작 |
-| --- | --- |
-| WASD / 방향키 / 화면 드래그 | 이동 |
-| 1 · 2 · 3, 방향키+Enter, 클릭 | 레벨업 선택 |
-| P / Esc | 일시정지 |
-| Enter / Space / 탭 | 시작 · 재시작 |
+| Input | What it does |
+|---|---|
+| Drag anywhere, or WASD / arrow keys | Move |
+| Tap an upgrade, or `1` `2` `3`, or arrows + Enter | Choose an upgrade when you level up |
+| `[II]` in the top right corner, or `P` / Esc | Pause (resume, sound on or off, quit to title) |
+| `M` | Sound on or off |
+| Tap, click, Enter or Space | Start and retry |
 
-## 기호
+| Symbol | Meaning |
+|---|---|
+| `@` | You |
+| `z` `w` `&` `Z` | Zombie, bat (fast), ghost, brute |
+| `Y` and `%` | Witch and the hex it throws. It keeps its distance and turns white just before throwing |
+| `{M}` | Elite, at 2:30, 4:30 and 4:45. It drops a chest |
+| `*` | Experience gem (blue, then green, then red) |
+| `+` `$` | Health, and a chest: one free upgrade and some health |
 
-| 기호 | 의미 |
-| --- | --- |
-| `@` | 플레이어 |
-| `z` `w` `&` `Z` | 좀비 · 박쥐(빠름) · 유령 · 거인 |
-| `{M}` | 엘리트 (2:30, 4:30, 4:45 등장) |
-| `*` | 경험치 (파랑 < 초록 < 빨강) |
-| `+` | 체력 회복 |
+Weapons (up to Lv5 each): `~` Whip (the one you start with), `/` Magic Bolt, `>` Knife, `o` Orbit, `#` Shockwave. Passives: `V` Vigor, `S` Swift, `M` Might, `H` Haste, `U` Magnet, `G` Regen.
 
-## 무기 (각 최대 Lv5)
+Enemies grow tougher, faster and more numerous with time. A ring of bats closes in at each full minute, and the last minute starts with the biggest one. Your best time, kills and wins are kept in the browser's `localStorage`.
 
-| 기호 | 무기 | 효과 |
-| --- | --- | --- |
-| `~` | 채찍 | 바라보는 방향을 가로로 휩쓸기, Lv3부터 양쪽 (시작 무기) |
-| `/` | 마법탄 | 가까운 적에게 자동 발사, 레벨마다 발수 증가 |
-| `>` | 단검 | 이동 방향으로 관통 투척 |
-| `o` | 위성 | 주위를 도는 구체 |
-| `#` | 충격파 | 주기적으로 퍼지는 고리, 넉백 |
+## Run it locally
 
-패시브: `V` 활력(최대 체력) · `S` 신속(이동 속도) · `M` 완력(피해) · `H` 가속(재사용 대기) · `R` 자력(흡수 범위) · `G` 재생(체력 회복)
+Open `game/index.html` in a browser, or serve the folder:
 
-## 흐름
+```
+cd game
+python3 -m http.server 8000 --bind 127.0.0.1
+```
 
-- 시간이 갈수록 적이 더 많이, 더 단단하고 빠르게 나옵니다.
-- 1·2·3·4분마다 박쥐 떼가 사방에서 포위해 옵니다.
-- 적은 이동 방향 앞쪽에 더 많이 나타나서, 한 방향으로 도망만 쳐서는 버티기 어렵습니다.
-- 최고 기록(생존 시간·처치 수)은 브라우저에 저장됩니다.
+## Files
 
-빌드 과정 없이 `index.html`을 브라우저로 열면 바로 실행됩니다.
+| Path | What it is |
+|---|---|
+| `game/` | The game: `index.html`, `game.js` (rules and drawing) and `sound.js` (sound effects made with WebAudio). No build step, no assets, no outside requests |
+| `media/cover.png` | The cover image, 1280×720 |
+| `RECIPE.md` | How the game was made |
+
+## Forkomos
+
+This game is made for [Forkomos](http://heeon-macbookair.tail19d071.ts.net:3100/), a place to publish browser games made with AI tools, play them, and fork them. Its layout follows the [Forkomos starter template](https://github.com/HeewonChae/forkomos-starter), and the [creator docs](http://heeon-macbookair.tail19d071.ts.net:3100/docs) explain how to publish your own.
+
+Released under the MIT License (see `LICENSE`).
