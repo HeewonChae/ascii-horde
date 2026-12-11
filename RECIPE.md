@@ -6,7 +6,7 @@ The first version was written with Claude Opus 5.5; the responsive screen, touch
 
 A survivor-like boiled down to letters. You are an `@` on an endless dark floor, the horde is a crowd of `z`, `w`, `&` and `Z`, and every weapon is a punctuation mark. Attacks fire on their own, so the whole game is where you stand: thread the gaps, sweep up the gems, and choose one of three upgrades each level until the five-minute clock runs out.
 
-The feeling it goes for is a terminal window that has come alive and is slowly filling up. There are no images and no sound files. Everything on screen is a character in a grid, and every sound is a beep or a hiss made in code, so the game is two small scripts anyone can read.
+The feeling it goes for is a terminal window that has come alive and is slowly filling up. There are no images and no sound files. Everything on screen is a character in one font, and every sound is a beep or a hiss made in code, so the game is two small scripts anyone can read.
 
 ## Ideas
 
@@ -17,7 +17,8 @@ Enemies appear more often in the direction you are moving. Without that, running
 Dropped along the way:
 
 - A fixed 768×660 screen scaled to fit. On an upright phone it became a thin strip with unreadable letters, so the grid now changes its number of columns and rows instead of shrinking.
-- Menu text drawn in a separate UI font. It could not be wrapped to a narrow grid and it broke the look. All text now goes through the same character grid as the world.
+- Keeping every enemy on a whole cell. It looks the most like a terminal, but slow enemies then move in visible hops and two enemies in one cell hide each other. Letters now overlap a little in a crowd instead.
+- Menu text drawn in a separate UI font. It could not be wrapped to a narrow grid and it broke the look. All text now uses the same font and cell size as the world.
 - Damage numbers on every enemy. With a few hundred enemies the screen turned into digits. Only elites show numbers; everything else flashes white and breaks into a few specks.
 - A dash button. It would have been the one control that needs a second finger.
 
@@ -33,7 +34,8 @@ The run ends when health reaches zero or the clock reaches 5:00, where everythin
 
 ## Implementation tips
 
-- **Everything is a character buffer.** Each frame `put()` writes characters into a `COLS × ROWS` grid and `flush()` draws the grid with one font. The world and the HUD are two passes, so only the world shakes when you are hit. To add something visible, give it a character and a colour and `put()` it in `drawWorld()`.
+- **The HUD is a character buffer, the world is not.** Menus and the HUD go through `put()` into a `COLS × ROWS` grid that `flush()` draws with one font, so they sit still on the grid. The world used to go through the same buffer, and then the whole screen jumped one cell at a time while you walked: 9 jumps a second sideways and 5 a second up and down, each a full letter wide or tall. Now `drawWorld()` draws every letter with `glyph()` at its real position, so the ground slides by two or three pixels a frame and enemies, gems and shots glide instead of hopping. To add something visible, give it a character and a colour and call `glyph(x, y, ch, col)` in `drawWorld()`.
+- **Smooth, but still sharp.** `glyph()` rounds each letter to a whole device pixel, and the camera offset (`viewX`, `viewY`) is a whole number of pixels too. That keeps letters from shimmering as they move, makes the ground move as one piece, and puts `@` on exactly the same pixel every frame. The camera is locked to the player with no easing: easing only added lag. The ground specks stay on the world's own cells, and the loop draws one more row and column than fit so the edges never show a gap. The shockwave ring is the one thing still snapped to cells, because its points are closer together than a letter is tall.
 - **The grid follows the window.** `fitCanvas()` picks a cell size from the window's area (clamped so letters stay readable on a phone), then fits as many whole cells as it can. `COLS`, `ROWS`, `W` and `H` change on every `resize`, so nothing may assume a screen size. A 375×667 phone gets about 36×34 cells and a 1280×800 window about 75×25. Menus are placed by `layoutChoices()` and `layoutPause()`, and the same functions answer where a tap landed, so drawing and hit-testing cannot drift apart.
 - **World units are not cells.** Positions and speeds use units where a cell is 12×22 (`CW`, `CH`). Because cells are taller than wide, circles such as the orbit are squashed on the y axis to look round.
 - **Spawning respects the window's shape.** `spawnEnemy()` puts an enemy just outside the nearest edge in its direction instead of on a circle around the view. With a circle, enemies from the sides of a tall phone screen arrived much later than those from above and below. Witches hover at a radius taken from the shorter side for the same reason.

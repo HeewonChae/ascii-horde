@@ -28,6 +28,11 @@ const CHEST_HEAL = 30;
 let COLS = 64, ROWS = 30, W = COLS * CW, H = ROWS * CH;
 let scale = 1, offX = 0, offY = 0, dpr = 1;
 let bufCh = [], bufCol = [];
+// The world layer is placed in whole device pixels so it can scroll smoothly and stay sharp.
+let pxScale = 1; // device pixels per world unit
+let anchorX = 0, anchorY = 0; // device pixel where the player's letter sits
+let drawL = 0, drawR = 0, drawT = 0, drawB = 0; // letters centred outside this box are skipped
+let cellSeen = new Uint8Array(0), seenCols = 0, seenRows = 0;
 
 // Fills the window: picks a cell size from the window's area, then as many whole cells as fit.
 function fitCanvas() {
@@ -46,6 +51,19 @@ function fitCanvas() {
   canvas.height = Math.round(vh * dpr);
   bufCh = new Array(COLS * ROWS).fill(" ");
   bufCol = new Array(COLS * ROWS).fill("");
+  pxScale = dpr * scale;
+  // The player sits in the middle cell of the HUD's grid (the + 1 matches the baseline nudge in flush()).
+  anchorX = Math.round((offX + (Math.floor(COLS / 2) + 0.5) * CW * scale) * dpr);
+  anchorY = Math.round((offY + ((Math.floor(ROWS / 2) + 0.5) * CH + 1) * scale) * dpr);
+  // The world covers the whole window, or one cell past the grid when the window is far wider or taller than it.
+  const cw = CW * pxScale, ch = CH * pxScale;
+  drawL = Math.max(-cw / 2 - 1, offX * dpr - cw);
+  drawR = Math.min(canvas.width + cw / 2 + 1, (offX + W * scale) * dpr + cw);
+  drawT = Math.max(-ch / 2 - 1, offY * dpr - ch);
+  drawB = Math.min(canvas.height + ch / 2 + 1, (offY + H * scale) * dpr + ch);
+  seenCols = Math.ceil((drawR - drawL) / cw) + 2;
+  seenRows = Math.ceil((drawB - drawT) / ch) + 2;
+  cellSeen = new Uint8Array(seenCols * seenRows);
 }
 fitCanvas();
 addEventListener("resize", fitCanvas);
@@ -68,7 +86,8 @@ function recordRun(won) {
 }
 
 // ---------- character buffer ----------
-// Every frame the world is rasterised into a COLS x ROWS grid of characters, then drawn in one pass.
+// Menus and the HUD are written into a COLS x ROWS grid of characters, then drawn in one pass.
+// The world does not use it: see drawWorld().
 function clearBuf() { bufCh.fill(" "); bufCol.fill(""); }
 function put(cx, cy, ch, col) {
   if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS) return;
@@ -425,7 +444,7 @@ const FIRE = {
         const dx = (e.x - player.x) * dir;
         if (dx > -6 && dx < reach && Math.abs(e.y - player.y) < 26) hit(e, 10 + 4 * l, dir * 90, 0);
       }
-      for (let x = 10; x < reach; x += CW) addEffect({ x: player.x + dir * x, y: player.y, ch: "~", col: "#e0e0e0", t: 0.14, vx: 0, vy: 0 });
+      for (let x = CW; x < reach; x += CW) addEffect({ x: player.x + dir * x, y: player.y, ch: "~", col: "#e0e0e0", t: 0.14, vx: 0, vy: 0 });
     }
     Sound.play("whip");
     return 1.3;
@@ -700,61 +719,87 @@ function orbitBalls() {
 }
 
 // ---------- render ----------
-let camX = 0, camY = 0;
-const cellX = (x) => Math.floor(x / CW) - camX;
-const cellY = (y) => Math.floor(y / CH) - camY;
-
+const FLOOR = [[".", "#2a2a36"], [",", "#26301f"], ['"', "#2c3a26"], ["`", "#34343e"]];
 function floorAt(gx, gy) {
   let h = Math.imul(gx, 374761393) + Math.imul(gy, 668265263);
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   const r = ((h ^ (h >>> 16)) >>> 0) % 1000;
-  if (r < 40) return [".", "#2a2a36"];
-  if (r < 52) return [",", "#26301f"];
-  if (r < 58) return ['"', "#2c3a26"];
-  if (r < 60) return ["`", "#34343e"];
+  if (r < 40) return FLOOR[0];
+  if (r < 52) return FLOOR[1];
+  if (r < 58) return FLOOR[2];
+  if (r < 60) return FLOOR[3];
   return null;
 }
 
 const BOLT_CH = ["-", "\\", "|", "/"];
 const KNIFE_CH = [">", "v", "<", "^"];
 
-function drawWorld(now) {
-  camX = Math.floor(player.x / CW) - Math.floor(COLS / 2);
-  camY = Math.floor(player.y / CH) - Math.floor(ROWS / 2);
-  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
-    const f = floorAt(x + camX, y + camY);
-    if (f) put(x, y, f[0], f[1]);
+// The world is drawn letter by letter at real positions, not through the character buffer, so it
+// scrolls by pixels instead of by cells. viewX/viewY is the device pixel of world (0, 0) this frame.
+// A letter lands on round(position) + view: the view is a whole number of pixels, so the ground moves
+// as one piece, every letter keeps the same sharpness, and the player's letter does not move at all.
+let viewX = 0, viewY = 0;
+let ink = "";
+function glyph(wx, wy, ch, col) {
+  const px = Math.round(wx * pxScale) + viewX, py = Math.round(wy * pxScale) + viewY;
+  if (px < drawL || px > drawR || py < drawT || py > drawB) return;
+  if (col !== ink) { ink = col; ctx.fillStyle = col; }
+  ctx.fillText(ch, px / pxScale, py / pxScale);
+}
+
+function drawWorld(now, shakeX, shakeY) {
+  viewX = anchorX - Math.round(player.x * pxScale) + shakeX;
+  viewY = anchorY - Math.round(player.y * pxScale) + shakeY;
+  ctx.setTransform(pxScale, 0, 0, pxScale, 0, 0);
+  ctx.font = FONT;
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "center";
+  ink = "";
+  // The ground stays on the world's own cells; one more row and column than fit keeps the edges filled.
+  const gx0 = Math.floor((drawL - viewX) / pxScale / CW), gx1 = Math.floor((drawR - viewX) / pxScale / CW);
+  const gy0 = Math.floor((drawT - viewY) / pxScale / CH), gy1 = Math.floor((drawB - viewY) / pxScale / CH);
+  for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) {
+    const f = floorAt(gx, gy);
+    if (f) glyph(gx * CW + CW / 2, gy * CH + CH / 2, f[0], f[1]);
   }
   for (const g of gems) {
-    if (g.chest) put(cellX(g.x), cellY(g.y), "$", Math.floor(now / 150) % 2 ? "#ffd740" : "#fff8e1");
-    else if (g.heal) put(cellX(g.x), cellY(g.y), "+", "#69f0ae");
-    else put(cellX(g.x), cellY(g.y), "*", g.v >= 20 ? "#ff5252" : g.v >= 4 ? "#69f0ae" : "#4dd0e1");
+    if (g.chest) glyph(g.x, g.y, "$", Math.floor(now / 150) % 2 ? "#ffd740" : "#fff8e1");
+    else if (g.heal) glyph(g.x, g.y, "+", "#69f0ae");
+    else glyph(g.x, g.y, "*", g.v >= 20 ? "#ff5252" : g.v >= 4 ? "#69f0ae" : "#4dd0e1");
   }
-  for (const fx of effects) if (!fx.str) put(cellX(fx.x), cellY(fx.y), fx.ch, fx.col);
+  for (const fx of effects) if (!fx.str) glyph(fx.x, fx.y, fx.ch, fx.col);
   for (const e of enemies) {
     const def = ENEMY[e.type];
     // A witch turns white just before it throws.
     const col = e.flash > 0 || (e.type === "witch" && e.cast < 0.4) ? "#ffffff" : def.col;
-    const cx = cellX(e.x), cy = cellY(e.y);
-    if (e.type === "elite") { put(cx - 1, cy, "{", col); put(cx + 1, cy, "}", col); put(cx, cy - 1, "^", col); }
-    put(cx, cy, def.ch, col);
+    if (e.type === "elite") { glyph(e.x - CW, e.y, "{", col); glyph(e.x + CW, e.y, "}", col); glyph(e.x, e.y - CH, "^", col); }
+    glyph(e.x, e.y, def.ch, col);
   }
-  for (const ring of rings) {
-    const n = Math.max(8, Math.ceil((ring.r * Math.PI * 2) / 10));
-    for (let i = 0; i < n; i++) {
-      const a = (i / n) * Math.PI * 2;
-      put(cellX(ring.x + Math.cos(a) * ring.r), cellY(ring.y + Math.sin(a) * ring.r), "#", "#ffab40");
+  // A ring is the one thing still snapped to the ground's cells: its points are closer together
+  // than a letter is tall, so each cell it crosses gets one # instead of a smear of them.
+  if (rings.length) {
+    cellSeen.fill(0);
+    for (const ring of rings) {
+      const n = Math.max(8, Math.ceil((ring.r * Math.PI * 2) / 10));
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const gx = Math.floor((ring.x + Math.cos(a) * ring.r) / CW), gy = Math.floor((ring.y + Math.sin(a) * ring.r) / CH);
+        const sx = gx - gx0 + 1, sy = gy - gy0 + 1;
+        if (sx < 0 || sy < 0 || sx >= seenCols || sy >= seenRows || cellSeen[sy * seenCols + sx]) continue;
+        cellSeen[sy * seenCols + sx] = 1;
+        glyph(gx * CW + CW / 2, gy * CH + CH / 2, "#", "#ffab40");
+      }
     }
   }
-  if (player.weapons.orbit) for (const b of orbitBalls()) put(cellX(b.x), cellY(b.y), "o", "#ea80fc");
+  if (player.weapons.orbit) for (const b of orbitBalls()) glyph(b.x, b.y, "o", "#ea80fc");
   for (const s of shots) {
     const a = Math.atan2(s.vy, s.vx);
-    if (s.kind === "bolt") put(cellX(s.x), cellY(s.y), BOLT_CH[((Math.round(a / (Math.PI / 4)) % 4) + 4) % 4], "#ffee58");
-    else put(cellX(s.x), cellY(s.y), KNIFE_CH[((Math.round(a / (Math.PI / 2)) % 4) + 4) % 4], "#cfd8dc");
+    if (s.kind === "bolt") glyph(s.x, s.y, BOLT_CH[((Math.round(a / (Math.PI / 4)) % 4) + 4) % 4], "#ffee58");
+    else glyph(s.x, s.y, KNIFE_CH[((Math.round(a / (Math.PI / 2)) % 4) + 4) % 4], "#cfd8dc");
   }
-  for (const h of hexes) put(cellX(h.x), cellY(h.y), "%", "#ff4081");
-  put(cellX(player.x), cellY(player.y), "@", player.hurt > 0 ? "#ff5252" : "#ffffff");
-  for (const fx of effects) if (fx.str) putText(cellX(fx.x), cellY(fx.y), fx.str, fx.col);
+  for (const h of hexes) glyph(h.x, h.y, "%", "#ff4081");
+  glyph(player.x, player.y, "@", player.hurt > 0 ? "#ff5252" : "#ffffff");
+  for (const fx of effects) if (fx.str) for (let i = 0; i < fx.str.length; i++) glyph(fx.x + i * CW, fx.y, fx.str[i], fx.col);
 }
 
 function bar(value, max, width) {
@@ -950,9 +995,7 @@ function render(now) {
     return;
   }
   // Only the world shakes; the HUD stays put so it can still be read.
-  setView((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
-  drawWorld(now);
-  flush();
+  drawWorld(now, Math.round((Math.random() - 0.5) * shake * dpr), Math.round((Math.random() - 0.5) * shake * dpr));
 
   setView(0, 0);
   if (player.hurt > 0 && state === "play") {
